@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Phone camera</title>
+<style>
+  :root { --bg:#0d1216; --panel:#141b21; --fg:#e4eaee; --muted:#8d9ba6; --line:#25313a; --ok:#3fb96b; --bad:#e5484d; --accent:#6ea8ff; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.4 -apple-system, system-ui, sans-serif; }
+  main { padding: max(14px, env(safe-area-inset-top)) 14px 24px; max-width: 560px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 14px; margin-bottom: 12px; }
+  video { width: 100%; border-radius: 10px; background: #000; display: block; aspect-ratio: 16/9; object-fit: cover; }
+  button { font: inherit; font-weight: 700; width: 100%; padding: 14px; border-radius: 10px; border: 0; background: var(--accent); color: #0d1216; margin: 12px 0; }
+  button.stop { background: var(--bad); color: #fff; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  .v { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  #msg { margin-top: 8px; font-size: 14px; }
+  canvas { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phone camera</h1>
+  <div class="sub">Stream this phone’s camera to Visual Tracker over Wi-Fi.</div>
+  <video id="video" playsinline muted autoplay></video>
+  <button id="go">Start</button>
+  <div class="card"><div class="k">Connection</div><div class="v" id="link">off</div></div>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <canvas id="cv"></canvas>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let running = false, stream = null, wake = null;
+let sent = 0, okAt = 0;
+
+async function start() {
+  $('msg').textContent = '';
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio: false, video: {facingMode: {ideal: 'environment'}, width: {ideal: 1280}, height: {ideal: 720}}});
+  } catch (e) {
+    $('msg').className = 'bad';
+    $('msg').textContent = (e && e.message) || String(e);
+    return;
+  }
+  $('video').srcObject = stream;
+  try { wake = await navigator.wakeLock.request('screen'); } catch (e) {}
+  running = true;
+  $('go').textContent = 'Stop'; $('go').className = 'stop';
+  loop();
+}
+
+function stop() {
+  running = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  if (wake) wake.release().catch(() => {});
+  $('go').textContent = 'Start'; $('go').className = '';
+  $('link').textContent = 'off'; $('link').className = 'v';
+}
+
+async function loop() {
+  const v = $('video'), cv = $('cv');
+  while (running) {
+    const t0 = performance.now();
+    if (v.videoWidth) {
+      const w = Math.min(960, v.videoWidth), h = Math.round(v.videoHeight * w / v.videoWidth);
+      cv.width = w; cv.height = h;
+      cv.getContext('2d').drawImage(v, 0, 0, w, h);
+      const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.7));
+      try {
+        const r = await fetch('/frame', {method: 'POST', body: blob, headers: {'Content-Type': 'image/jpeg'}});
+        if (r.ok) { sent++; okAt = Date.now(); }
+      } catch (e) {}
+    }
+    const live = Date.now() - okAt < 2000;
+    $('link').textContent = live ? `sending · ${sent}` : 'can’t reach Visual Tracker';
+    $('link').className = 'v ' + (live ? 'ok' : 'bad');
+    await new Promise(r => setTimeout(r, Math.max(0, 160 - (performance.now() - t0))));  // ~6 frames/s
+  }
+}
+
+$('go').onclick = () => running ? stop() : start();
+document.addEventListener('visibilitychange', async () => {
+  if (running && document.visibilityState === 'visible') { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
+});
+</script>
+</body>
+</html>

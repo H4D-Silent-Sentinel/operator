@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pursuit grid</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; font: 15px/1.4 ui-sans-serif, system-ui, sans-serif; background: #10140f; color: #e7efe4; }
+  main { display: grid; grid-template-columns: minmax(280px, 520px) 280px; gap: 28px; padding: 28px; align-items: start; }
+  h1 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
+  p { margin: 0; color: #9aab9c; }
+  canvas { width: 100%; height: auto; background: #0c100c; border: 1px solid #2a382c; border-radius: 12px; }
+  .readout { display: grid; gap: 14px; }
+  .bar { height: 8px; background: #243026; border-radius: 99px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: #d6ff4a; }
+  label { display: flex; justify-content: space-between; color: #c5d4c6; font-size: 13px; }
+  .wait { margin-top: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <section>
+    <h1>Where the drone has to move</h1>
+    <p id="status">Waiting for a locked track from the on-drone sim.</p>
+    <p class="wait" id="radar">Radar: no plots yet.</p>
+    <canvas id="grid" width="640" height="480"></canvas>
+  </section>
+  <section class="readout">
+    <h1>Mock sticks</h1>
+    <div><label>Yaw <b id="yaw">0</b></label><div class="bar"><i id="yaw-bar"></i></div></div>
+    <div><label>Pitch <b id="pitch">0</b></label><div class="bar"><i id="pitch-bar"></i></div></div>
+    <div><label>Throttle <b id="throttle">0</b></label><div class="bar"><i id="throttle-bar"></i></div></div>
+    <p>The dot is the locked target. The line runs to the center of the grid, which is where the target has to sit. The sticks are what the mock flight controller receives to get it there.</p>
+  </section>
+</main>
+<script>
+const canvas = document.getElementById("grid");
+const ctx = canvas.getContext("2d");
+
+function bar(id, value, fromZero) {
+  const shown = fromZero ? value : (value + 1) / 2;
+  const el = document.getElementById(id);
+  el.style.width = Math.max(0, Math.min(1, shown)) * 100 + "%";
+  document.getElementById(id.replace("-bar", "")).textContent = Number(value).toFixed(2);
+}
+
+function draw(state) {
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = "#243228";
+  ctx.lineWidth = 1;
+  for (let i = 1; i < 8; i++) {
+    ctx.beginPath();
+    ctx.moveTo(w * i / 8, 0); ctx.lineTo(w * i / 8, h); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(0, h * i / 8); ctx.lineTo(w, h * i / 8); ctx.stroke();
+  }
+  ctx.strokeStyle = "#d6ff4a";
+  ctx.strokeRect(w / 2 - 18, h / 2 - 18, 36, 36);
+
+  const visual = state.visual;
+  const track = visual && visual.tracks && visual.tracks[0];
+  const sticks = (visual && visual.pursuer && visual.pursuer.sticks) || {yaw: 0, pitch: 0, throttle: 0};
+  const mode = visual && visual.pursuer && visual.pursuer.mode;
+  document.getElementById("status").textContent = visual
+    ? (mode === "autonomous" ? "Locked. Mock sticks are chasing the target back to center." : "Track seen, sticks held. Mode is manual.")
+    : "Waiting for a locked track from the on-drone sim.";
+  const plots = state.radar && state.radar.tracks ? state.radar.tracks.length : 0;
+  document.getElementById("radar").textContent = state.radar
+    ? "Radar connected. " + plots + " plot" + (plots === 1 ? "" : "s") + "."
+    : "Radar: no plots yet. The radar socket stays open.";
+  bar("yaw-bar", sticks.yaw || 0, false);
+  bar("pitch-bar", sticks.pitch || 0, false);
+  bar("throttle-bar", sticks.throttle || 0, true);
+  if (!track) return;
+  const box = track.bbox;
+  const cx = (box[0] + box[2] / 2) * w;
+  const cy = (box[1] + box[3] / 2) * h;
+  ctx.strokeStyle = "#ffb25e";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(box[0] * w, box[1] * h, box[2] * w, box[3] * h);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(w / 2, h / 2);
+  ctx.stroke();
+  ctx.fillStyle = "#ffb25e";
+  ctx.beginPath();
+  ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+async function tick() {
+  try {
+    const response = await fetch("/state.json", {cache: "no-store"});
+    draw(await response.json());
+  } catch (error) {
+    document.getElementById("status").textContent = "Grid lost the capture process.";
+  }
+}
+tick();
+setInterval(tick, 100);
+</script>
+</body>
+</html>
