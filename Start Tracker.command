@@ -10,4 +10,4 @@ fi
 export DRONE_BACKEND="$TRACKER"
 export VISUAL_TRACKER="$TRACKER"
 export PYTHONPATH="$TRACKER${PYTHONPATH:+:$PYTHONPATH}"
-exec "$TRACKER/.venv/bin/python" "$TRACKER/scripts/launch/start_desktop.py"
+exec "$TRACKER/.venv/bin/python" "$TRACKER/scripts/launch/start_tracker.py"

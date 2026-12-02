@@ -110,7 +110,8 @@ def serve(
     log(f"radar connected on udp/{radar.getsockname()[1]}")
     if http_port is not None:
         grid = start_grid(http_port, state)
-        log(f"pursuit grid http://127.0.0.1:{grid.server_address[1]}")
+        url = f"http://127.0.0.1:{grid.server_address[1]}"
+        log(f"pursuit state {url}/state.json")
     try:
         while not stop():
             readable, _, _ = select.select(list(links), [], [], 0.2)
@@ -139,7 +140,7 @@ def main() -> None:
     p.add_argument("--bind", default="0.0.0.0")
     p.add_argument("--visual-port", type=int, default=VISUAL_PORT)
     p.add_argument("--radar-port", type=int, default=RADAR_PORT)
-    p.add_argument("--http", type=int, default=8091, help="pursuit grid port; 0 disables it")
+    p.add_argument("--http", type=int, default=8091, help="state feed for the dashboard; 0 disables it")
     args = p.parse_args()
     try:
         serve(

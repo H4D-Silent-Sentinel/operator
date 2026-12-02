@@ -26,6 +26,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -47,6 +49,19 @@ def tracker_root() -> Path:
             if (sibling / "visual_tracker").is_dir():
                 return sibling
     raise FileNotFoundError("Set DRONE_BACKEND to the on-drone drone-backend checkout")
+
+
+def pursuit_snapshot() -> dict:
+    """Read the capture process. The dashboard does not bind the drone or radar ports."""
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:8091/state.json", timeout=0.4) as response:
+            body = json.loads(response.read().decode())
+    except (OSError, urllib.error.URLError, json.JSONDecodeError, TimeoutError):
+        return {"visual": None, "radar": None, "capture": False}
+    if not isinstance(body, dict):
+        return {"visual": None, "radar": None, "capture": False}
+    body["capture"] = True
+    return body
 
 
 ROOT = tracker_root()
@@ -928,6 +943,34 @@ def recording_delete(name):
     return {"ok": True, "removed": removed}
 
 
+def drone_url() -> str:
+    return os.environ.get("DRONE_URL", "http://127.0.0.1:8090").rstrip("/")
+
+
+def drone_call(path: str, timeout: float = 1.0):
+    return urllib.request.urlopen(drone_url() + path, timeout=timeout)
+
+
+def forward_frame(body: bytes) -> None:
+    request = urllib.request.Request(
+        drone_url() + "/frame", data=body, headers={"Content-Type": "image/jpeg"}, method="POST"
+    )
+    try:
+        urllib.request.urlopen(request, timeout=2).close()
+    except (OSError, urllib.error.URLError, TimeoutError):
+        return
+
+
+def drone_sources() -> dict:
+    return {
+        "sources": ["browser"],
+        "source": "browser",
+        "training_active": False,
+        "camera_names": {"browser": "This computer"},
+        "models": [],
+    }
+
+
 # ------------------------------------------------------------------ http
 
 STATIC = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8"}
@@ -951,6 +994,27 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_json(self, obj, code=200):
         self.send_body(json.dumps(obj).encode(), "application/json", code=code)
+
+    def proxy_drone(self, path: str):
+        try:
+            remote = drone_call(path, timeout=5)
+        except (OSError, urllib.error.URLError, TimeoutError):
+            return self.send_json({"error": "Drone backend is not running", "status": "SEARCHING", "settings": {"verify": True, "paused": False, "source": "camera:0"}, "fps": 0, "targets": [], "primary": None, "trail": [], "conf_hist": [], "locked_pct": 0, "current_lock_s": 0, "longest_lock_s": 0, "reacquisitions": 0, "source_fps": 0}, 503)
+        ctype = remote.headers.get("Content-Type", "application/octet-stream")
+        if "multipart" not in ctype:
+            return self.send_body(remote.read(), ctype)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while True:
+                chunk = remote.read(16384)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            return
 
     def send_file_range(self, path, ctype):
         size = path.stat().st_size
@@ -1013,22 +1077,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_file_range(f, "video/mp4")
                 return self.send_error(404)
             if p == "/live/stats":
-                L = live()
-                with L.ENGINE.lock:
-                    return self.send_json(L.ENGINE.stats)
+                return self.proxy_drone("/state.json")
             if p == "/live/sources":
-                L = live()
-                ok = {m: run_status(m)["usable"] for m in MODELS}
-                with L.ENGINE.lock:
-                    source = L.ENGINE.settings["source"]
-                return self.send_json({"sources": L.list_sources(), "source": source, "training_active": training_active(),
-                                       "camera_names": {browser_feed.SOURCE: "Webcam"},
-                                       "models": [{"id": k, "label": v[1], "ok": v[0].exists() and ok.get(k, True)} for k, v in L.MODELS.items()]})
+                return self.send_json(drone_sources())
             if p == "/live/set":
-                live().ENGINE.update(**q)
+                source = q.get("source", "")
+                if source.startswith("camera:"):
+                    drone_call(f"/camera?index={source.split(':', 1)[1]}")
                 return self.send_json({"ok": True})
             if p == "/live/stream.mjpg":
-                return self.camera_stream(live().ENGINE, 60)
+                return self.proxy_drone("/stream.mjpg")
+            if p == "/api/pursuit":
+                return self.send_json(pursuit_snapshot())
             if p == "/api/clips":
                 return self.send_json(clips_payload())
             if p == "/api/pred":
@@ -1144,6 +1204,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(body) != n:
                 raise ValueError("Incomplete frame.")
             browser_feed.FEED.put(body, token)
+            forward_frame(body)
         except PermissionError as exc:
             return self.send_json({"error": str(exc)}, 409)
         except (cv2.error, ValueError, OSError) as exc:

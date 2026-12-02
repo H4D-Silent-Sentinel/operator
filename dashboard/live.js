@@ -111,6 +111,7 @@ async function liveTick() {
       c = $('lvPath'); dpr = lvCanvas(c); g = c.getContext('2d'); W = c.width; H = c.height; const t = s.trail; g.clearRect(0, 0, W, H);
       g.strokeStyle = '#2e3338'; g.lineWidth = 1; for (let i = 1; i < 4; i++) {g.beginPath(); g.moveTo(W * i / 4, 0); g.lineTo(W * i / 4, H); g.stroke(); g.beginPath(); g.moveTo(0, H * i / 4); g.lineTo(W, H * i / 4); g.stroke()}
       if (t.length) {g.lineWidth = 2 * dpr; for (let i = 1; i < t.length; i++) {g.strokeStyle = `rgba(255,107,61,${i / t.length})`; g.beginPath(); g.moveTo(t[i - 1][0] * W, t[i - 1][1] * H); g.lineTo(t[i][0] * W, t[i][1] * H); g.stroke()} const q = t[t.length - 1]; g.fillStyle = '#ff6b3d'; g.beginPath(); g.arc(q[0] * W, q[1] * H, 5 * dpr, 0, 7); g.fill()}
+      if (window.drawPursuitFromLive) drawPursuitFromLive(s);
     }
   } catch (e) {$('lvStatus').classList.remove('locked'); $('lvStatus').style.color = 'var(--muted)'; liveText('lvStatus', 'Unable to check'); $('lvVerification').dataset.status = 'error'; liveText('lvVerdict', 'Unable to check'); liveText('lvVerificationNote', 'Server offline. The latest result is unavailable.'); $('lvObjectLabel').hidden = true; liveText('lvObjectLabel', '')}
   LV.timer = setTimeout(liveTick, 150);

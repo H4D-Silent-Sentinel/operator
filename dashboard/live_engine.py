@@ -44,6 +44,7 @@ def tracker_root() -> Path:
 
 ROOT = tracker_root()
 sys.path.insert(0, str(ROOT))
+from on_drone.control.pursuit import PursuitController, TrackObservation
 from visual_tracker import browser_feed, phone_feed
 from visual_tracker.camera_motion import CameraMotion, apply as move_points
 from visual_tracker.drone_verifier import DroneVerifier
@@ -325,6 +326,8 @@ class Engine(threading.Thread):
         self.viewers = 0
         self.verifier = None
         self.primary_id = None
+        self.pursuit = PursuitController()
+        self._pursuit_t = time.monotonic()
         self.reset_counters()
 
     def update(self, **kw):
@@ -374,6 +377,8 @@ class Engine(threading.Thread):
         self.cam_shift = 0.0
         self.conf_hist = collections.deque(maxlen=150)
         self.fps = 0.0
+        if hasattr(self, "pursuit"):
+            self.pursuit.reset()
         with self.lock:
             self.stats = {
                 'error': None, 'status': 'IDLE', 'device': DEVICE, 'settings': dict(self.settings),
@@ -518,6 +523,8 @@ class Engine(threading.Thread):
             else:
                 self.streak = 0
             self.conf_hist.append(round(primary["conf"], 3) if primary else 0)
+            confirmed = next((d for d in dets if (d.get("verification") or {}).get("status") == "confirmed"), None)
+            pursuit = self.pursuit_state(confirmed, w, h, seen=bool(dets))
             lost_for = (now - self.last_seen) if self.last_seen else None
             status = "LOCKED" if primary else ("COASTING" if lost_for is not None and lost_for < 1.0 else "SEARCHING")
             if verify and candidate and not primary:
@@ -575,11 +582,50 @@ class Engine(threading.Thread):
                     "trail": [[round(x, 4), round(y, 4)] for x, y in self.trail],
                     "camera_shift_px": round(self.cam_shift, 1),
                     "conf_hist": list(self.conf_hist), "frame_size": [w, h],
+                    "pursuit": pursuit,
                 }
             if not live:  # play files at real speed
                 wait = 1 / fps_in - (time.time() - t0)
                 if wait > 0:
                     time.sleep(wait)
+
+    def pursuit_state(self, confirmed, frame_w, frame_h, seen=False):
+        """Mock sticks from a drone YOLO detected and the VLM confirmed."""
+        now = time.monotonic()
+        dt = min(0.2, max(1e-3, now - self._pursuit_t))
+        self._pursuit_t = now
+        if not confirmed:
+            self.pursuit.reset()
+            return {
+                "mode": "manual",
+                "reason": "unconfirmed" if seen else "lost",
+                "sticks": {"roll": 0.0, "pitch": 0.0, "yaw": 0.0, "throttle": 0.0},
+                "bbox": None,
+            }
+        x1, y1, x2, y2 = confirmed["box"]
+        obs = TrackObservation(
+            x1=x1, y1=y1, x2=x2, y2=y2, frame_w=frame_w, frame_h=frame_h,
+            conf=float(confirmed.get("conf") or 0), track_id=confirmed.get("id"),
+        )
+        cmd = self.pursuit.step(obs, dt)
+        width = max(float(frame_w), 1.0)
+        height = max(float(frame_h), 1.0)
+        return {
+            "mode": "autonomous",
+            "reason": "tracking",
+            "sticks": {
+                "roll": round(cmd.roll, 4),
+                "pitch": round(cmd.pitch, 4),
+                "yaw": round(cmd.yaw, 4),
+                "throttle": round(cmd.throttle, 4),
+            },
+            "bbox": [
+                round(obs.x1 / width, 4),
+                round(obs.y1 / height, 4),
+                round((obs.x2 - obs.x1) / width, 4),
+                round((obs.y2 - obs.y1) / height, 4),
+            ],
+        }
 
 
 ENGINE = Engine()

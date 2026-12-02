@@ -113,6 +113,15 @@
     <div class="keys" id="lvNote"><kbd>Space</kbd> pause · <kbd>[</kbd> <kbd>]</kbd> change video · <kbd>R</kbd> restart. Teal brackets = main target, orange line = its path. Move the cutoff slider and watch boxes appear and drop.</div>
   </div>
   <aside class="clips">
+    <h3>Pursuit</h3>
+    <p class="cap" id="pursuitStatus">Waiting for the on-drone loop.</p>
+    <canvas id="pursuitGrid" width="640" height="480" aria-label="Locked target and the center it has to reach"></canvas>
+    <div class="sticks" aria-label="Mock sticks">
+      <div><label>Yaw <b id="pursuitYaw">0</b></label><div class="prog"><i id="pursuitYawBar"></i></div></div>
+      <div><label>Pitch <b id="pursuitPitch">0</b></label><div class="prog"><i id="pursuitPitchBar"></i></div></div>
+      <div><label>Throttle <b id="pursuitThrottle">0</b></label><div class="prog"><i id="pursuitThrottleBar"></i></div></div>
+    </div>
+    <p class="cap" id="pursuitRadar">Radar: no plots yet.</p>
     <h3>Target / candidate</h3>
     <div class="tele" style="margin-top:0"><div><span class="k">YOLO confidence</span><span class="v" id="lvC">—</span></div><div><span class="k">Range (mil)</span><span class="v" id="lvR">—</span></div><div><span class="k">Track ID</span><span class="v" id="lvId">—</span></div><div><span class="k">Tracker FPS</span><span class="v" id="lvFps">—</span></div></div>
     <h3>Drone verification</h3>
@@ -248,6 +257,7 @@
 <script src="/static/collect.js"></script>
 <script src="/static/browser_camera.js"></script>
 <script src="/static/live.js"></script>
+<script src="/static/pursuit.js"></script>
 <script>boot();</script>
 </body>
 </html>

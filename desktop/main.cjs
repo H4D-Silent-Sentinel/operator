@@ -156,9 +156,9 @@ async function start() {
   };
 
   try {
-    const port = await startService(python, root, ['-m', 'visual_tracker.vlm_server', '--port', '0'], env,
-      /^Verification socket: (\d+)$/);
-    env.VLM_URL = `http://127.0.0.1:${port}/verify`;
+    const dronePort = await startService(python, root, ['-m', 'on_drone.main', '--http', '8090', '--autonomous'], env,
+      /^Drone backend: (\d+)$/);
+    env.DRONE_URL = `http://127.0.0.1:${dronePort}`;
   } catch (error) {
     console.error(error.message);
   }
