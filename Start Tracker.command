@@ -10,4 +10,8 @@ fi
 export DRONE_BACKEND="$TRACKER"
 export VISUAL_TRACKER="$TRACKER"
 export PYTHONPATH="$TRACKER${PYTHONPATH:+:$PYTHONPATH}"
-exec "$TRACKER/.venv/bin/python" "$TRACKER/scripts/launch/start_tracker.py"
+ELECTRON="${0:A:h}/desktop/node_modules/.bin/electron"
+if [[ -x "$ELECTRON" ]]; then
+  exec "$ELECTRON" "${0:A:h}/desktop"
+fi
+exec "$TRACKER/.venv/bin/python" "$TRACKER/scripts/launch/start_desktop.py"
