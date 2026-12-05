@@ -18,7 +18,11 @@ if not exist "%TRACKER%\.venv\Scripts\python.exe" (
 set "DRONE_BACKEND=%TRACKER%"
 set "VISUAL_TRACKER=%TRACKER%"
 set "PYTHONPATH=%TRACKER%;%PYTHONPATH%"
-"%TRACKER%\.venv\Scripts\python.exe" "%TRACKER%\scripts\launch\start_tracker.py"
+if exist "%~dp0desktop\node_modules\.bin\electron.cmd" (
+  "%~dp0desktop\node_modules\.bin\electron.cmd" "%~dp0desktop"
+) else (
+  "%TRACKER%\.venv\Scripts\python.exe" "%TRACKER%\scripts\launch\start_desktop.py"
+)
 if errorlevel 1 (
   pause
   exit /b 1

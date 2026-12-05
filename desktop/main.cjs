@@ -70,25 +70,12 @@ function startService(python, root, args, env, readyLine) {
 
 async function askForCamera(view) {
   const platform = process.platform;
-  if (platform === 'darwin' || platform === 'win32') {
-    const status = systemPreferences.getMediaAccessStatus('camera');
-    if (status === 'denied' || status === 'restricted') {
-      if (!view) {
-        await dialog.showMessageBox({
-          type: 'info',
-          title: 'Visual Tracker camera access',
-          message: 'Camera access is blocked in your system settings.',
-          detail: platform === 'darwin'
-            ? 'Enable Visual Tracker in System Settings → Privacy & Security → Camera, then reopen the app.'
-            : 'Allow desktop apps to access the camera in Settings → Privacy & security → Camera.',
-          buttons: ['Continue'],
-        });
-      }
-      return false;
-    }
-    if (platform === 'darwin' && status !== 'granted') {
-      return systemPreferences.askForMediaAccess('camera');
-    }
+  if (platform === 'darwin') {
+    if (systemPreferences.getMediaAccessStatus('camera') === 'granted') return true;
+    const allowed = await systemPreferences.askForMediaAccess('camera').catch(() => false);
+    if (allowed) return true;
+  } else if (platform === 'win32' && systemPreferences.getMediaAccessStatus('camera') === 'denied') {
+    return false;
   }
 
   const options = {
